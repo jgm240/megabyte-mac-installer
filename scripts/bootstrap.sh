@@ -3,7 +3,7 @@
 #
 # Installs Megabyte on a Mac with an M1 or M2 chip, next to macOS:
 #
-#   curl -L https://github.com/jgm240/megabyte-mac-installer/releases/latest/download/install | sh
+#   curl -fL https://github.com/jgm240/megabyte-mac-installer/releases/latest/download/install | sh
 #
 # A modified copy of the Asahi Linux installer; the Asahi Linux project did not
 # make it and does not support it. EXPERT=1 in front of "sh" asks about the
