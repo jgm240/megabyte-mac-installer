@@ -21,7 +21,7 @@
                 {
                     "name": "Root",
                     "type": "Linux",
-                    "size": "6442450944B",
+                    "size": "3826253824B",
                     "expand": true,
                     "image": "root.img"
                 }

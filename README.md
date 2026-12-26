@@ -11,7 +11,32 @@ It is a modified copy of the [Asahi Linux installer](https://github.com/AsahiLin
 support it.** Please report problems [here](https://github.com/jgm240/megabyte-mac-installer/issues),
 not to them. If you want Asahi Linux, go to [asahilinux.org](https://asahilinux.org/).
 
-What is different here:
+## Installing
+
+You need a Mac with an M1 or M2 chip that you can do without, macOS 13.5 or newer, a full
+backup, an internet connection, and at least 12 GB to spare on the disk (more is better).
+In macOS, open Terminal and run:
+
+```
+curl -fL https://github.com/jgm240/megabyte-mac-installer/releases/latest/download/install | sh
+```
+
+It asks how much room Megabyte gets, makes macOS smaller, and puts Megabyte next to it. At
+the end it explains how to finish in the Mac's start-up options: read that to the end. The
+first start asks for the keyboard, your name and a password.
+
+To choose between macOS and Megabyte, hold the power button while the Mac is off until the
+start-up options appear.
+
+**Never change the Mac's other partitions**, not with Disk Utility and not with another
+program. If one of them is damaged, the whole Mac has to be restored from another computer,
+and everything on it is gone. To remove Megabyte, follow Asahi Linux's
+[partitioning cheatsheet](https://asahilinux.org/docs/sw/partitioning-cheatsheet/), with care.
+
+Macs with an M3 or a later chip are not supported yet.
+
+## What is different here
+
 
 * It offers Megabyte (`data/installer_data.json`), with its name and its icon.
 * It can load from GitHub's releases: those redirect to signed addresses that expire

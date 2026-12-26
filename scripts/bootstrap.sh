@@ -36,7 +36,7 @@ if true; then
     export REPO_BASE="https://github.com/jgm240/kilobyte/releases/download"
 
     export DISTRO="Megabyte"
-    export DISTRO_DOCS="https://github.com/jgm240/kilobyte/blob/megabyte/docs/apple-silicon.md"
+    export DISTRO_DOCS="https://github.com/jgm240/megabyte-mac-installer#installing"
 
     TMP="$(mktemp -d /tmp/megabyte-install.XXXXXX)"
 
