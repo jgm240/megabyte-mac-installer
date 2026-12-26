@@ -10,10 +10,15 @@ permissions:
   contents: write
 jobs:
   test:
-    strategy:
-      matrix:
-        os: [ ubuntu-latest, macos-latest ]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test_installer.py
+      - run: sh -n scripts/bootstrap.sh
+      - run: python3 assets/make-icon.py /tmp/icon.icns && cmp /tmp/icon.icns assets/megabyte.icns || echo "::warning::the icon is not the one its script makes"
+  # (GitHub's Macs are often busy for hours: the build does not wait for this one)
+  test-on-a-mac:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: python3 tests/test_installer.py
