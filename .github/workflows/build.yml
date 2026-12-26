@@ -1,0 +1,55 @@
+# Tests the installer, builds it, and puts it on a release for a tag mb-v*.
+name: build
+on:
+  push:
+    branches: [ main ]
+    tags: [ "mb-v*" ]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test_installer.py
+      - run: sh -n scripts/bootstrap.sh
+      - run: python3 assets/make-icon.py /tmp/icon.icns && cmp /tmp/icon.icns assets/megabyte.icns || echo "::warning::the icon is not the one its script makes"
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: What it needs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y -qq gcc-aarch64-linux-gnu libarchive-tools 7zip jq cpio python3-certifi > /dev/null
+          rustup target install aarch64-unknown-none-softfloat
+      - name: Build
+        run: |
+          LOGO=$PWD/assets/megabyte.icns ./build.sh
+          cd releases
+          for f in installer-*.tar.gz; do sha256sum "$f" > "$f.sha256"; done
+          cp ../data/installer_data.json .
+          cp ../scripts/bootstrap.sh install
+          ls -l; cat latest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: releases/*
+          retention-days: 14
+      - name: Put it on the release
+        if: startsWith(github.ref, 'refs/tags/mb-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Installer ${GITHUB_REF_NAME#mb-}" \
+              --notes "The installer of Megabyte for Macs with M1 and M2 chips. An experiment. A modified copy of the Asahi Linux installer; the Asahi Linux project did not make or endorse this version."
+          gh release upload "$GITHUB_REF_NAME" releases/* --clobber

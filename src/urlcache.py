@@ -77,24 +77,34 @@ class URLCache:
     def seekable(self):
         return True
 
+    @property
+    def target(self):
+        # The query is part of the address: GitHub's releases are redirected to
+        # addresses that are signed in it, and answer nothing without.
+        return (self.url.path or "/") + (f"?{self.url.query}" if self.url.query else "")
+
     def get_size(self):
+        self.url = parse.urlparse(self.url_str)
+        self.close_connection()
         for i in range(10):
             con = self.get_con()
-            con.request("HEAD", self.url.path, headers={"Connection":" keep-alive"})
+            con.request("HEAD", self.target, headers={"Connection":" keep-alive"})
             res = con.getresponse()
             res.read()
             loc = res.getheader("Location", None)
             if loc is not None:
-                self.url = parse.urlparse(loc)
-                self.con = None
+                self.url = parse.urlparse(parse.urljoin(self.url.geturl(), loc))
+                self.close_connection()
                 continue
+            if res.status != 200 or res.getheader("Content-length") is None:
+                raise Exception(f"Server returned status {res.status} for {self.url_str}")
             return int(res.getheader("Content-length"))
 
         raise Exception("Maximum number of redirects reached")
 
     def get_partial(self, off, size, bypass_cache=False):
-        path = self.url.path
-        if bypass_cache:
+        path = self.target
+        if bypass_cache and not self.url.query:
             path += f"?{random.random()}"
 
         res = None
@@ -106,6 +116,12 @@ class URLCache:
             })
             res = con.getresponse()
             d = res.read()
+            if res.status != 206 and not (res.status == 200 and off == 0 and len(d) == self.size):
+                # Signed addresses are only good for a while, less than a slow
+                # download takes: ask for a new one, and it is tried again.
+                if self.get_size() != self.size:
+                    raise Exception("The file on the server was replaced in the meantime")
+                raise Exception(f"Server returned status {res.status}")
         except Exception as e:
             logging.error(f"Request failed for {self.url_str} range {off}-{off+size-1}")
             if res is not None:

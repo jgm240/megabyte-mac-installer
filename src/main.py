@@ -45,10 +45,6 @@ CHIP_MIN_VER = {
     0x6020: "13.1",     # T6020, M2 Pro
     0x6021: "13.1",     # T6021, M2 Max
     0x6022: "13.4",     # T6022, M2 Ultra
-    0x8122: "14.8.3",   # T8122, M3
-    0x6030: "14.8.3",   # T6030, M3 Pro
-    0x6031: "14.8.3",   # T6031, M3 Max (16-core)
-    0x6034: "14.8.3",   # T6034, M3 Max (14-core)
 }
 
 DEVICES = {
@@ -75,17 +71,6 @@ DEVICES = {
     "j475cap":  Device("13.4", False),  # Mac Studio (M2 Max, 2023)
     "j475dap":  Device("13.4", False),  # Mac Studio (M2 Ultra, 2023)
     "j180dap":  Device("13.4", False),  # Mac Pro (M2 Ultra, 2023)
-    "j433ap":   Device("14.8.3", False), # iMac (24-inch, M3, 2023)
-    "j434ap":   Device("14.8.3", False), # iMac (24-inch, M3, 2023)
-    "j504ap":   Device("14.8.3", False), # MacBook Pro (14-inch, M3, 2023)
-    "j613ap":   Device("14.8.3", False), # MacBook Air (13-inch, M3, 2024)
-    "j615ap":   Device("14.8.3", False), # MacBook Air (15-inch, M3, 2024)
-    "j514sap":  Device("14.8.3", False), # MacBook Pro (14-inch, M3 Pro, 2023)
-    "j514cap":  Device("14.8.3", False), # MacBook Pro (14-inch, M3 Max, 2023)
-    "j514map":  Device("14.8.3", False), # MacBook Pro (14-inch, M3 Max, 2023)
-    "j516sap":  Device("14.8.3", False), # MacBook Pro (16-inch, M3 Pro, 2023)
-    "j516cap":  Device("14.8.3", False), # MacBook Pro (16-inch, M3 Max, 2023)
-    "j516map":  Device("14.8.3", False), # MacBook Pro (16-inch, M3 Max, 2023)
 }
 
 # Asahi Linux does not support running in a virtual machine, this option
@@ -116,13 +101,6 @@ IPSW_VERSIONS = [
          False,
          None,
          "https://updates.cdn-apple.com/2023SummerFCS/fullrestores/032-69606/D3E05CDF-E105-434C-A4A1-4E3DC7668DD0/UniversalMac_13.5_22G74_Restore.ipsw"),
-    IPSW("14.8.3",
-         "14.6",
-         "iBoot-10151.140.19",
-         "23.10.220.0.0,0",
-         False,
-         ["j433ap", "j434ap", "j504ap", "j613ap", "j615ap", "j514sap", "j514cap", "j514map", "j516sap", "j516cap", "j516map"],
-         "https://updates.cdn-apple.com/2025FallFCS/patches/089-71124/49AD260A-D47F-4B5E-A793-30446187196E/com_apple_MobileAsset_MacSoftwareUpdate/f6d1ac9149f6a06401ff87fae5b262c420bfc5f7.zip"),
 ]
 
 class InstallerMain:
@@ -943,7 +921,14 @@ class InstallerMain:
         p_message(f"Welcome to the {DISTRO} installer!")
         print()
         p_message("This installer will guide you through the process of setting up")
-        p_message(f"{DISTRO} on your Mac.")
+        p_message(f"{DISTRO} on your Mac, next to macOS.")
+        print()
+        p_warning("This is an EXPERIMENT. Do not use it on a Mac that you need, and have a")
+        p_warning("backup of everything on it.")
+        print()
+        p_message("It is a modified copy of the Asahi Linux installer. The Asahi Linux project")
+        p_message("did not make this version and does not support it. Please report problems")
+        p_message("only at https://github.com/jgm240/megabyte-mac-installer/issues")
         print()
         p_message("Please make sure you are familiar with our documentation at:")
         p_plain( f"  {col(BLUE, BRIGHT)}{DISTRO_DOCS}{col()}")
@@ -955,7 +940,7 @@ class InstallerMain:
         self.expert = False
         if os.environ.get("EXPERT", None):
             p_message("By default, this installer will hide certain advanced options that")
-            p_message("are only useful for Asahi Linux developers. You can enable expert mode")
+            p_message("are only useful for developers. You can enable expert mode")
             p_message("to show them. Do not enable this unless you know what you are doing.")
             p_message("Please do not file bugs if things go wrong in expert mode.")
             self.expert = self.yesno("Enable expert mode?")
@@ -972,9 +957,9 @@ class InstallerMain:
         self.device = DEVICES.get(self.sysinfo.device_class, None)
         if not self.chip_min_ver or not self.device or (self.device.expert_only and not self.expert):
             p_error("This device is not supported yet!")
-            p_error("Please check out the Asahi Linux Blog for updates on device support:")
+            p_error("Megabyte is for Macs with M1 and M2 chips so far. What is planned:")
             print()
-            p_error("   https://asahilinux.org/blog/")
+            p_error(f"   {DISTRO_DOCS}")
             print()
             sys.exit(1)
 

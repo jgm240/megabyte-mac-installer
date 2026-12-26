@@ -1,0 +1,31 @@
+{
+    "os_list": [
+        {
+            "name": "Megabyte 1.5 (experiment)",
+            "default_os_name": "Megabyte",
+            "boot_object": "m1n1.bin",
+            "next_object": "m1n1/boot.bin",
+            "package": "https://github.com/jgm240/kilobyte/releases/download/megabyte-mac-v1.5/megabyte-1.5-arm64-apple.zip",
+            "icon": "logo.icns",
+            "supported_fw": ["12.3", "12.3.1", "13.5"],
+            "partitions": [
+                {
+                    "name": "EFI",
+                    "type": "EFI",
+                    "size": "500MiB",
+                    "format": "fat",
+                    "copy_firmware": true,
+                    "copy_installer_data": true,
+                    "source": "esp"
+                },
+                {
+                    "name": "Root",
+                    "type": "Linux",
+                    "size": "6442450944B",
+                    "expand": true,
+                    "image": "root.img"
+                }
+            ]
+        }
+    ]
+}

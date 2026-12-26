@@ -1,3 +1,35 @@
+# The installer of Megabyte for Macs with Apple's chips
+
+This installs [Megabyte](https://jgm240.github.io/kilobyte/megabyte.html) on a Mac with
+an M1 or M2 chip, next to macOS, from the Terminal of macOS and without a USB stick.
+
+> **This is an experiment.** Nobody has tried it on a real Mac yet. Do not use it on a
+> Mac you need, and have a backup of everything on it.
+
+It is a modified copy of the [Asahi Linux installer](https://github.com/AsahiLinux/asahi-installer).
+**The Asahi Linux project did not make this version, does not endorse it and does not
+support it.** Please report problems [here](https://github.com/jgm240/megabyte-mac-installer/issues),
+not to them. If you want Asahi Linux, go to [asahilinux.org](https://asahilinux.org/).
+
+What is different here:
+
+* It offers Megabyte (`data/installer_data.json`), with its name and its icon.
+* It can load from GitHub's releases: those redirect to signed addresses that expire
+  (`src/urlcache.py`).
+* Macs with an M3 are refused: Megabyte does not support them yet.
+* It never sends a report about the installation to anybody.
+* The start script checks the checksum of what it loaded, and works in a new folder.
+* `tests/` runs the installer's own code with a pretended GitHub and a pretended disk:
+  `python3 tests/test_installer.py`.
+
+A tag `mb-v*` builds it on GitHub and puts it on a release (`.github/workflows/build.yml`).
+The image it installs is built in [Kilobyte's repository](https://github.com/jgm240/kilobyte)
+(`./build.sh --megabyte --apple`).
+
+What follows is the original description.
+
+---
+
 # Asahi Linux installer
 The Asahi Linux installer provides a way to install [Asahi Linux](https://asahilinux.org)
 on Apple Silicon Macs. These systems have a bespoke [boot process](https://asahilinux.org/docs/platform/introduction/)
