@@ -84,6 +84,20 @@ class Installing(unittest.TestCase):
             self.assertIn(b"chosen.asahi,efi-system-partition=" + efi.uuid.lower().encode(), boot)
 
 
+class BootObject(unittest.TestCase):
+    def test_the_variables_are_found_again(self):
+        import m1n1
+        v = ["chosen.asahi,efi-system-partition=aaaa", "chainload=aaaa;m1n1/boot.bin"]
+        with tempfile.TemporaryDirectory() as d:
+            pretend.subprocess.run([sys.executable, ROOT + "/assets/make-icon.py", "--m1n1", d + "/logo"], check=True)
+            for logo in (b"", read(d + "/logo", "rb")):
+                with open(d + "/a", "wb") as f:
+                    f.write(b"code##m1n1_ver##v1\0more" + b"STACKBOT" + logo)
+                m1n1.build(d + "/a", d + "/b", v)
+                self.assertEqual(m1n1.extract_vars(d + "/b"), v)
+                self.assertEqual(m1n1.get_version(d + "/b"), "v1")
+
+
 class Ours(unittest.TestCase):
     def test_the_list_of_systems(self):
         d = json.loads(read(ROOT + "/data/installer_data.json"))

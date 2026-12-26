@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: MIT
 
+# A logo of its own may follow m1n1, before the variables (LOGO in its Makefile).
+LOGO = b"m1n1_logo_256128"
+LOGO_SIZE = 4 * (256 * 256 + 128 * 128)
+
 def build(src, dest, vars):
     if isinstance(vars, (list, tuple)):
         vars = b"".join(i.encode("ascii") + b"\n" for i in vars) + b"\0\0\0\0"
@@ -15,7 +19,10 @@ def extract_vars(src):
         m1n1_data = fd.read()
 
     try:
-        vars = m1n1_data.split(b"STACKBOT")[1].split(b"\0")[0].decode("ascii")
+        vars = m1n1_data.split(b"STACKBOT")[1]
+        if vars.startswith(LOGO):
+            vars = vars[len(LOGO) + LOGO_SIZE:]
+        vars = vars.split(b"\0")[0].decode("ascii")
     except Exception:
         return None
 
