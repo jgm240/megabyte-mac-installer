@@ -126,10 +126,13 @@ else
     echo "Building m1n1..."
 
     # Do it twice in case of build system shenanigans with versions
-    make -C "$M1N1" RELEASE=1 CHAINLOADING=1 -j4
-    make -C "$M1N1" RELEASE=1 CHAINLOADING=1 -j4
+    # (LOGO is our icon here, and something else in its Makefile)
+    env -u LOGO make -C "$M1N1" RELEASE=1 CHAINLOADING=1 -j4
+    env -u LOGO make -C "$M1N1" RELEASE=1 CHAINLOADING=1 -j4
 
-    M1N1_STAGE1="$M1N1/build/m1n1.bin"
+    M1N1_STAGE1="$DL/m1n1-megabyte.bin"
+    python3 "$SRC/../assets/make-icon.py" --m1n1 "$DL/megabyte.logo"
+    cat "$M1N1/build/m1n1.bin" "$DL/megabyte.logo" > "$M1N1_STAGE1"
 fi
 
 echo "Copying files..."

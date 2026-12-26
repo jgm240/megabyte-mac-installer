@@ -3,6 +3,8 @@
 its boot animation on an evening sky. No other library is needed.
 
     python3 assets/make-icon.py OUT.icns
+    python3 assets/make-icon.py --m1n1 OUT.logo   (what m1n1 shows while it starts,
+                                                  to be appended to m1n1.bin)
 """
 import struct
 import sys
@@ -42,6 +44,14 @@ def png(n):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
+
+if sys.argv[1] == "--m1n1":
+    # (as its Makefile makes it: 256 and 128 pixels, on black)
+    with open(sys.argv[2], "wb") as f:
+        f.write(b"m1n1_logo_256128")
+        for n in (256, 128):
+            f.write(b"".join(bytes(p if p[3] else (0, 0, 0, 255)) for p in (pixel(x, y, n) for y in range(n) for x in range(n))))
+    sys.exit(0)
 
 body = b"".join(kind + struct.pack(">I", len(p) + 8) + p for kind, p in ((k, png(n)) for k, n in ((b"ic07", 128), (b"ic08", 256), (b"ic09", 512), (b"ic13", 256), (b"ic14", 512))))
 with open(sys.argv[1], "wb") as f:
