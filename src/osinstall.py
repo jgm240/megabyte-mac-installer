@@ -149,9 +149,8 @@ class OSInstaller(PackageInstaller):
                 zinfo = self.pkg.getinfo(image)
                 if zinfo.file_size % (4 * 1024) != 0:
                     raise Exception("The size of the rootfs image file must be a multiple of 4KiB.")
-                with self.pkg.open(image) as sfd, \
-                    open(f"/dev/r{info.name}", "r+b") as dfd:
-                    self.fdcopy(sfd, dfd, zinfo.file_size)
+                with open(f"/dev/r{info.name}", "r+b") as dfd:
+                    self.fdcopy(zinfo, dfd)
                 self.flush_progress()
             source = part.get("source", None)
             if source:

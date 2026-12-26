@@ -174,10 +174,77 @@ class PBZX:
         self.p += len(d)
         return d
 
+class Progress:
+    """The line that shows how far a copy is: a bar, how much, how fast, and
+    how long it will still take. Of a file that comes from the web it knows
+    what has arrived already (`cache`, `start` and `packed`: where in the
+    package it is), so that it also moves while a large piece is on its way."""
+    EVERY = 0.1
+
+    def __init__(self, size, cache=None, start=0, packed=0):
+        self.size, self.cache, self.start, self.packed = size, cache, start, packed
+        self.done, self.part, self.shown = 0, 0.0, 0.0
+        self.since = time.time()
+        if cache is not None:
+            cache.bytes_read = cache.have = 0
+            cache.on_data = self.show
+
+    def add(self, n):
+        self.done += n
+        self.show()
+
+    def line(self, width):
+        """What it says now, in less than `width` columns."""
+        full, empty = "\u2588", "\u2591"
+        try:
+            (full + empty).encode(sys.stdout.encoding or "ascii")
+        except (UnicodeError, LookupError):
+            full, empty = "#", "-"
+        took = time.time() - self.since
+        words = [f"{int(self.part * 100):3d}%", f"{ssize(self.part * self.size)} of {ssize(float(self.size))}"]
+        if self.cache is not None and took > 1 and self.part < 1:
+            words.append(f"{ssize(self.cache.bytes_read / took)}/s")
+        # (the first seconds say little about the rest)
+        if took > 5 and 0.01 < self.part < 1:
+            left = took / self.part * (1 - self.part)
+            words.append(f"about {round(left / 60)} min left" if left >= 90 else "about a minute left" if left > 45 else "less than a minute left")
+        # In a narrow window the last words go first, then the bar.
+        while len(words) > 1 and width - len("  ".join(words)) - 3 < 10:
+            words.pop()
+        text = "  ".join(words)
+        n = min(40, width - len(text) - 3)
+        if n < 5:
+            return text[:max(width - 1, 0)]
+        k = int(self.part * n)
+        return full * k + empty * (n - k) + "  " + text
+
+    def show(self, last=False):
+        # (all is there only when it is written, too: see end)
+        part = self.done / self.size if self.size else 1.0
+        if self.packed and self.cache.have:
+            part = max(part, (self.cache.have - self.start) / self.packed)
+        self.part = 1.0 if last else min(max(self.part, part), 0.999)
+        now = time.time()
+        if not sys.stdout.isatty() or not last and now - self.shown < self.EVERY:
+            return
+        self.shown = now
+        # (the first two columns belong to the spinner of URLCache)
+        columns = shutil.get_terminal_size().columns - 2
+        sys.stdout.write(f"\033[3G{self.line(columns)}\033[K")
+        sys.stdout.flush()
+
+    def end(self):
+        if self.cache is not None:
+            self.cache.on_data = None
+        self.show(last=True)
+        if not sys.stdout.isatty():
+            sys.stdout.write("100% ")
+
 class PackageInstaller:
     def __init__(self):
         self.verbose = "-v" in sys.argv
         self.printed_progress = False
+        self.progress = None
 
     def path(self, path):
         return path
@@ -196,47 +263,56 @@ class PackageInstaller:
         os.makedirs(dest_dir, exist_ok=True)
         self.extract_file(src, dest_path)
 
-    def fdcopy(self, sfd, dfd, size=None):
-        BLOCK = 16 * 1024 * 1024
-        copied = 0
-        bps = 0
-        st = time.time()
-        if self.ucache:
-            self.ucache.bytes_read = 0
-        while True:
-            if size is not None and size != 0:
-                prog = copied / size * 100
-                sys.stdout.write(f"\033[3G{prog:6.2f}% ({ssize(bps)}/s)")
-                sys.stdout.flush()
-                self.printed_progress = True
-            d = sfd.read(BLOCK)
-            if not d:
-                break
-            dfd.write(d)
-            copied += len(d)
-            if self.ucache:
-                bps = self.ucache.bytes_read / (time.time() - st)
+    def start_progress(self, infos, size=None):
+        """infos: the files of the package that are copied. (Before the first
+        of them is opened: that already loads some megabytes.)"""
+        self.printed_progress = True
+        if size is None:
+            size = sum(i.file_size for i in infos)
+        start = min((i.header_offset for i in infos), default=0)
+        packed = max((i.header_offset + i.compress_size for i in infos), default=0) - start
+        # (what has arrived says something only if they are next to each other)
+        if not self.ucache or sum(i.compress_size for i in infos) < packed * 0.9:
+            packed = 0
+        elif infos:
+            # (nothing smaller than this is ever loaded)
+            packed = max(packed, min(self.ucache.MIN_READAHEAD * self.ucache.BLOCKSIZE, self.ucache.size - start))
+        return Progress(size, self.ucache, start, packed)
 
-        if size is not None:
-            sys.stdout.write("\033[3G100.00% ")
-            sys.stdout.flush()
+    def fdcopy(self, info, dfd):
+        BLOCK = 16 * 1024 * 1024
+        # (one bar for a whole folder: extract_tree)
+        progress = self.progress or self.start_progress([info])
+        with self.pkg.open(info) as sfd:
+            while True:
+                d = sfd.read(BLOCK)
+                if not d:
+                    break
+                dfd.write(d)
+                progress.add(len(d))
+        if self.progress is None:
+            progress.end()
 
     def copy_recompress(self, src, path):
         # For BXDIFF50 stuff in OTA images
+        info = self.pkg.getinfo(src)
+        progress = self.start_progress([info])
         bxstream = self.pkg.open(src)
         assert bxstream.read(8) == b"BXDIFF50"
         bxstream.read(8)
         size, csize, zxsize = struct.unpack("<3Q", bxstream.read(24))
         assert csize == 0
         sha1 = bxstream.read(20)
+        progress.size = size
         istream = PBZX(bxstream, size)
-        self.stream_compress(istream, size, path, sha1=sha1)
+        self.stream_compress(istream, size, path, sha1=sha1, progress=progress)
 
     def copy_compress(self, src, path, aea_key=None, dec_size=0):
         info = self.pkg.getinfo(src)
         size = info.file_size
+        progress = self.start_progress([info], dec_size if aea_key is not None else size)
         istream = self.pkg.open(src)
-        self.stream_compress(istream, size, path, crc=info.CRC, aea_key=aea_key, dec_size=dec_size)
+        self.stream_compress(istream, size, path, crc=info.CRC, aea_key=aea_key, dec_size=dec_size, progress=progress)
 
     def null_filter(self, stream, size, chunk_size):
         done = 0
@@ -266,7 +342,7 @@ class PackageInstaller:
         aea.wait()
         th.join()
 
-    def stream_compress(self, istream, size, path, crc=None, sha1=None, aea_key=None, dec_size=0):
+    def stream_compress(self, istream, size, path, crc=None, sha1=None, aea_key=None, dec_size=0, progress=None):
         with open(path, 'wb'):
             pass
         if aea_key is None:
@@ -280,23 +356,12 @@ class PackageInstaller:
         table = []
         scratch = bytes(lzfse.compression_encode_scratch_buffer_size(COMPRESSION_LZFSE))
         outbuf = bytes(CHUNK_SIZE)
-        st = time.time()
-        if self.ucache:
-            self.ucache.bytes_read = 0
-        copied = 0
-        bps = 0
         with open(path + '/..namedfork/rsrc', 'wb') as res_fork:
             res_fork.write(b'\0' * cur_pos)
             for i in range(num_chunks):
                 table.append(cur_pos)
                 inbuf = next(istream)
-                copied += len(inbuf)
-                prog = copied / size * 100
-                if self.ucache:
-                    bps = self.ucache.bytes_read / (time.time() - st)
-                sys.stdout.write(f"\033[3G{prog:6.2f}% ({ssize(bps)}/s)")
-                sys.stdout.flush()
-                self.printed_progress = True
+                progress.add(len(inbuf))
                 while 1:
                     csize = lzfse.compression_encode_buffer(outbuf, len(outbuf), inbuf, len(inbuf), scratch, COMPRESSION_LZFSE)
                     if csize == 0:
@@ -335,8 +400,7 @@ class PackageInstaller:
             if crc != calc_crc:
                 raise Exception('Internal error: failed to compress file: crc mismatch')
 
-        sys.stdout.write("\033[3G100.00% ")
-        sys.stdout.flush()
+        progress.end()
 
     def extract_file(self, src, dest, optional=False):
         src = self.path(src)
@@ -346,10 +410,9 @@ class PackageInstaller:
         logging.info(f"  {src} -> {dest}")
         try:
             info = self.pkg.getinfo(src)
-            with self.pkg.open(src) as sfd, \
-                open(dest, "wb") as dfd:
+            with open(dest, "wb") as dfd:
                 logging.info(f"  {src} -> {dest}")
-                self.fdcopy(sfd, dfd, info.file_size)
+                self.fdcopy(info, dfd)
         except KeyError:
             if not optional:
                 raise
@@ -367,6 +430,16 @@ class PackageInstaller:
         if self.verbose:
             self.flush_progress()
 
+        if not self.verbose:
+            self.progress = self.start_progress([i for i in infolist if i.filename.startswith(src) and not i.is_dir()])
+        try:
+            self._extract_all(infolist, src, dest)
+            if self.progress is not None:
+                self.progress.end()
+        finally:
+            self.progress = None
+
+    def _extract_all(self, infolist, src, dest):
         for info in infolist:
             name = info.filename
             if not name.startswith(src):

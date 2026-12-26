@@ -1,6 +1,6 @@
 """For the tests here: a server that does what GitHub's releases do, and a disk
 that is only a folder. The installer's own code runs, unchanged."""
-import builtins, http.server, os, subprocess, sys, threading, types
+import builtins, http.server, os, subprocess, sys, threading, time, types
 from urllib import parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,9 +12,10 @@ class Server(http.server.ThreadingHTTPServer):
     requests; without it there is nothing."""
     daemon_threads = True
 
-    def __init__(self, folder, good_for=5):
+    def __init__(self, folder, good_for=5, slow=0, breaks=0):
         super().__init__(("127.0.0.1", 0), Handler)
         self.folder, self.good_for, self.sig, self.left, self.asked = folder, good_for, 0, 0, []
+        self.slow, self.breaks = slow, breaks     # seconds for 256 KB; so many answers end too soon
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     def url(self, name):
@@ -52,8 +53,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(206 if r else 200)
         self.send_header("Content-Length", str(len(part)))
         self.end_headers()
-        if body:
-            self.wfile.write(part)
+        if body and s.breaks:
+            s.breaks -= 1
+            self.wfile.write(part[:len(part) // 2])
+            self.close_connection = True
+        elif body:
+            for i in range(0, len(part), 256 * 1024):
+                self.wfile.write(part[i:i + 256 * 1024])
+                time.sleep(s.slow)
 
     def do_GET(self):
         self.answer(True)

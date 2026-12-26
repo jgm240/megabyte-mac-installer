@@ -43,6 +43,8 @@ Macs with an M3 or a later chip are not supported yet.
   (`src/urlcache.py`).
 * Macs with an M3 are refused: Megabyte does not support them yet.
 * It never sends a report about the installation to anybody.
+* A progress bar shows how much is copied, how fast, and how long it will still take
+  (`Progress` in `src/util.py`). A connection that breaks off in the middle is noticed.
 * The start script checks the checksum of what it loaded, and works in a new folder.
 * `tests/` runs the installer's own code with a pretended GitHub and a pretended disk:
   `python3 tests/test_installer.py`.

@@ -18,6 +18,7 @@ class URLCache:
     MIN_READAHEAD = 8
     MAX_READAHEAD = 64
     SPINNER = "/-\\|"
+    PIECE = 256 * 1024
 
     def __init__(self, url):
         self.url_str = url
@@ -30,6 +31,9 @@ class URLCache:
         self.bytes_read = 0
         self.readahead = self.MAX_READAHEAD
         self.spin = 0
+        # For the progress bar: up to where it has arrived, and who wants to know.
+        self.have = 0
+        self.on_data = None
 
     def close_connection(self):
         if self.con is not None:
@@ -115,7 +119,7 @@ class URLCache:
                 "Range": f"bytes={off}-{off+size-1}",
             })
             res = con.getresponse()
-            d = res.read()
+            d = self.receive(res, off)
             if res.status != 206 and not (res.status == 200 and off == 0 and len(d) == self.size):
                 # Signed addresses are only good for a while, less than a slow
                 # download takes: ask for a new one, and it is tried again.
@@ -134,10 +138,28 @@ class URLCache:
         self.spin = (self.spin + 1) % len(self.SPINNER)
         sys.stdout.write(f"\r{self.SPINNER[self.spin]} ")
         sys.stdout.flush()
-        self.blocks_read += 1
-        self.bytes_read += len(d)
-
         return d
+
+    def receive(self, res, off):
+        """All of the answer, piece by piece."""
+        pieces, got = [], 0
+        self.blocks_read += 1
+        while True:
+            d = res.read(self.PIECE)
+            if not d:
+                break
+            pieces.append(d)
+            got += len(d)
+            if res.status in (200, 206):
+                self.bytes_read += len(d)
+                self.have = off + got
+                if self.on_data is not None:
+                    self.on_data()
+        # (read in pieces, a connection that broke looks like the end)
+        want = res.getheader("Content-Length")
+        if want is not None and got < int(want):
+            raise Exception(f"The connection broke after {got} of {want} bytes")
+        return b"".join(pieces)
 
     def get_block(self, blk, readahead=1):
         if blk in self.cache:
@@ -164,6 +186,7 @@ class URLCache:
                 if retry == retries:
                     p_error(f"Exceeded maximum retries downloading data.")
                     raise
+                self.flush_progress()
                 p_warning(f"Error downloading data ({e}), retrying... ({retry + 1}/{retries})")
                 time.sleep(sleep)
                 self.close_connection()

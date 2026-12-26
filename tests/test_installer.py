@@ -1,8 +1,9 @@
-import hashlib, json, os, sys, tempfile, unittest, zipfile
+import hashlib, io, json, os, sys, tempfile, unittest, zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pretend
-import osinstall, urlcache
+import osinstall, urlcache, util
 
 ROOT = os.path.join(pretend.HERE, "..")
 urlcache.time.sleep = lambda *_: None
@@ -48,11 +49,93 @@ class Downloads(unittest.TestCase):
         with self.assertRaises(Exception):
             c.read()
 
+    def test_a_broken_connection_is_tried_again(self):
+        s = pretend.Server(self.tmp.name, breaks=2)
+        c = urlcache.URLCache(s.url("big.zip"))
+        self.assertEqual(c.read(), self.data)
+        self.assertEqual(s.breaks, 0)
+
     def test_nothing_there(self):
         s = pretend.Server(self.tmp.name, good_for=0)
         s.good_for = 5
         with self.assertRaises(Exception):
             urlcache.URLCache("http://127.0.0.1:%d/files/none" % s.server_port)
+
+
+class Screen(io.StringIO):
+    """A terminal that keeps what was written."""
+    encoding = "utf-8"
+
+    def isatty(self):
+        return True
+
+    def lines(self):
+        return [x.split("\033[K")[0] for x in self.getvalue().split("\033[3G")[1:]]
+
+
+class Bar(unittest.TestCase):
+    def test_what_it_says(self):
+        p = util.Progress(3826253824)
+        p.since -= 60
+        p.part = 0.25
+        with mock.patch("sys.stdout", Screen()):
+            for width in range(1, 200):
+                self.assertLess(len(p.line(width)), max(width, 1) + (width < 1))
+            self.assertEqual(p.line(100), "\u2588" * 10 + "\u2591" * 30 + "   25%  956.56 MB of 3.83 GB  about 3 min left")
+            self.assertTrue(p.line(40).endswith("  25%  956.56 MB of 3.83 GB"))
+            self.assertEqual(p.line(6), " 25%")
+            sys.stdout.encoding = "ascii"
+            self.assertIn("##--", p.line(100))
+            p.part = 1.0
+            self.assertNotIn("left", p.line(100))
+
+    def test_it_moves_while_a_piece_is_on_its_way(self):
+        with tempfile.TemporaryDirectory() as web, mock.patch("sys.stdout", Screen()) as out:
+            data = os.urandom(6 * 1024 * 1024)
+            with zipfile.ZipFile(web + "/a.zip", "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("one", b"1")
+                z.writestr("root.img", data)
+            i = util.PackageInstaller()
+            i.ucache = urlcache.URLCache(pretend.Server(web, 40, slow=0.02).url("a.zip"))
+            i.pkg = zipfile.ZipFile(i.ucache)
+            i.ucache.cache.clear()
+            with mock.patch.object(util.Progress, "EVERY", 0):
+                i.extract_file("root.img", web + "/root")
+            with open(web + "/root", "rb") as f:
+                self.assertEqual(f.read(), data)
+            parts = [int(x.split("%")[0].split()[-1]) for x in out.lines()]
+            self.assertEqual(parts, sorted(parts))
+            self.assertGreater(len(set(parts)), 15)     # (it is one single request)
+            self.assertEqual((parts[-1], parts.count(100)), (100, 1))
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS packs these files")
+    def test_what_macos_packs(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch("sys.stdout", Screen()) as out:
+            data = os.urandom(300000) + bytes(700000)
+            with zipfile.ZipFile(d + "/a.zip", "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("a.dmg", data)
+            i = util.PackageInstaller()
+            i.ucache = urlcache.URLCache(pretend.Server(d, 40).url("a.zip"))
+            i.pkg = zipfile.ZipFile(i.ucache)
+            i.copy_compress("a.dmg", d + "/b.dmg")
+            with open(d + "/b.dmg", "rb") as f:
+                self.assertEqual(f.read(), data)
+            self.assertIn("  100%  ", out.lines()[-1])
+
+    def test_one_bar_for_a_folder(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch("sys.stdout", Screen()) as out:
+            with zipfile.ZipFile(d + "/a.zip", "w") as z:
+                z.writestr("esp/", b"")
+                for n in range(5):
+                    z.writestr("esp/%d" % n, bytes(1000))
+                z.writestr("esp/none", b"")
+            i = util.PackageInstaller()
+            i.ucache, i.pkg = None, zipfile.ZipFile(d + "/a.zip")
+            with mock.patch.object(util.Progress, "EVERY", 0):
+                i.extract_tree("esp", d + "/to")
+            parts = [int(x.split("%")[0].split()[-1]) for x in out.lines()]
+            self.assertEqual(parts, [20, 40, 60, 80, 99, 100])
+            self.assertEqual(sorted(os.listdir(d + "/to")), ["0", "1", "2", "3", "4", "none"])
 
 
 class Installing(unittest.TestCase):
