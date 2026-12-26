@@ -45,6 +45,9 @@ Macs with an M3 or a later chip are not supported yet.
 * It never sends a report about the installation to anybody.
 * A progress bar shows how much is copied, how fast, and how long it will still take
   (`Progress` in `src/util.py`). A connection that breaks off in the middle is noticed.
+* A lost internet connection does not end the installation: it waits for up to ten minutes
+  (`src/network.py`). If GitHub's name is not found, it uses GitHub's own addresses; the
+  certificate is checked all the same.
 * The start script checks the checksum of what it loaded, and works in a new folder.
 * `tests/` runs the installer's own code with a pretended GitHub and a pretended disk:
   `python3 tests/test_installer.py`.

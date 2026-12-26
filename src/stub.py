@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 import base64, hashlib, hmac, os, os.path, plistlib, shutil, sys, stat, struct
-import subprocess, urlcache, zipfile, logging, json, tempfile
+import network, subprocess, urlcache, zipfile, logging, json, tempfile
 from urllib import request
 import osenum
 from cryptography.hazmat.primitives import serialization
@@ -282,8 +282,10 @@ class StubInstaller(PackageInstaller):
             i += ent_len
             meta[k] = v
         req = request.Request(meta[b"com.apple.wkms.fcs-key-url"].decode())
-        with request.urlopen(req) as fd:
-            priv_pem = fd.read()
+        def ask():
+            with request.urlopen(req, timeout=30) as fd:
+                return fd.read()
+        priv_pem = network.keep_trying(req.host, ask, self.flush_progress)
         skr = serialization.load_pem_private_key(priv_pem, None)
         fcs_resp = json.loads(meta[b'com.apple.wkms.fcs-response'])
         enc = base64.b64decode(fcs_resp["enc-request"])

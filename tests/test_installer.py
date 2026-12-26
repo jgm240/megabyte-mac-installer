@@ -1,9 +1,9 @@
-import hashlib, io, json, os, sys, tempfile, unittest, zipfile
+import hashlib, io, json, os, ssl, sys, tempfile, unittest, zipfile
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pretend
-import osinstall, urlcache, util
+import network, osinstall, urlcache, util
 
 ROOT = os.path.join(pretend.HERE, "..")
 urlcache.time.sleep = lambda *_: None
@@ -136,6 +136,84 @@ class Bar(unittest.TestCase):
             parts = [int(x.split("%")[0].split()[-1]) for x in out.lines()]
             self.assertEqual(parts, [20, 40, 60, 80, 99, 100])
             self.assertEqual(sorted(os.listdir(d + "/to")), ["0", "1", "2", "3", "4", "none"])
+
+
+class NoNames:
+    """The names of the web are not found for the first `times` questions."""
+    def __init__(self, times):
+        self.times, self.real, self.asked = times, network.socket.getaddrinfo, []
+
+    def __call__(self, host, *a, **k):
+        if host == "127.0.0.1":
+            return self.real(host, *a, **k)
+        self.asked.append(host)
+        if len(self.asked) <= self.times:
+            raise network.socket.gaierror(8, "nodename nor servname provided, or not known")
+        return self.real("127.0.0.1", *a, **k)
+
+
+class Connection(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data = os.urandom(3 * 1024 * 1024 + 5)
+        with open(self.tmp.name + "/a", "wb") as f:
+            f.write(self.data)
+        self.server = pretend.Server(self.tmp.name)
+        self.url = self.server.url("a").replace("127.0.0.1", "git.test")
+        network.found.clear()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def names(self, times):
+        n = NoNames(times)
+        p = mock.patch.object(network.socket, "getaddrinfo", n)
+        p.start()
+        self.addCleanup(p.stop)
+        return n
+
+    def test_a_name_that_is_not_found_for_a_while(self):
+        n = self.names(5)
+        self.assertEqual(urlcache.URLCache(self.url).read(), self.data)
+        self.assertGreater(len(n.asked), 5)
+
+    def test_known_addresses(self):
+        # (never found by its name; the first address does not answer)
+        self.names(10 ** 9)
+        with mock.patch.dict(network.ADDRESSES, {"git.test": ["127.0.0.2", "127.0.0.1"]}), mock.patch.object(network, "CONNECT", 1):
+            self.assertEqual(urlcache.URLCache(self.url).read(), self.data)
+
+    def test_where_it_was_found_before(self):
+        n = self.names(0)
+        c = urlcache.URLCache(self.url)
+        n.times = 10 ** 9
+        c.close_connection()
+        self.assertEqual(c.read(), self.data)
+
+    def test_gone_for_good(self):
+        self.names(10 ** 9)
+        with self.assertRaises(network.NoConnection) as e:
+            urlcache.URLCache(self.url)
+        self.assertIn("git.test", str(e.exception))
+
+    def test_a_file_that_is_not_there_is_not_waited_for(self):
+        n = self.names(0)
+        with self.assertRaisesRegex(Exception, "404|403|status"):
+            urlcache.URLCache(self.url.replace("/download/a", "/files/none"))
+        self.assertEqual(len(n.asked), 1)
+
+    def test_the_addresses_are_the_same_in_both_places(self):
+        s = read(ROOT + "/scripts/bootstrap.sh")
+        for host, ways in network.ADDRESSES.items():
+            said = s.split("--resolve " + host + ":443:")[1].split()[0].strip('"').split(",")
+            self.assertTrue(said and set(said) <= set(ways))
+
+    def test_the_certificate_belongs_to_the_name(self):
+        c = urlcache.URLCache.__new__(urlcache.URLCache)
+        c.url, c.con = urlcache.parse.urlparse("https://github.com/"), None
+        con = c.get_con()
+        self.assertIs(con._create_connection, network.reach)
+        self.assertTrue(con._context.check_hostname and con._context.verify_mode == ssl.CERT_REQUIRED)
 
 
 class Installing(unittest.TestCase):

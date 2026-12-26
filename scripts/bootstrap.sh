@@ -38,6 +38,34 @@ if true; then
     export DISTRO="Megabyte"
     export DISTRO_DOCS="https://github.com/jgm240/megabyte-mac-installer#installing"
 
+    # A connection that loses things on the way is tried again. If the name is not
+    # found, with GitHub's own addresses (as in src/network.py): the certificate
+    # is still checked against the name.
+    fetch() {
+        try=0 known=""
+        while :; do
+            # shellcheck disable=SC2086
+            if curl --no-progress-meter --fail -L --connect-timeout 12 --speed-limit 1 --speed-time 30 $known "$@"; then
+                return 0
+            else
+                rc=$?
+            fi
+            try=$((try + 1)) known=""
+            case $rc in
+                22) return $rc ;;                            # it answered: not there
+                56) [ $try -lt 4 ] || return $rc ;;          # (some versions say so)
+                6) known="--resolve github.com:443:140.82.121.4,140.82.121.3,140.82.112.4,140.82.113.3
+                          --resolve release-assets.githubusercontent.com:443:185.199.108.133,185.199.109.133,185.199.110.133,185.199.111.133" ;;
+            esac
+            if [ $try -ge 20 ]; then
+                echo "  There is no connection to GitHub. Please try again later." >&2
+                return $rc
+            fi
+            echo "  Trying again..." >&2
+            sleep "${MEGABYTE_PAUSE:-2}"
+        done
+    }
+
     TMP="$(mktemp -d /tmp/megabyte-install.XXXXXX)"
 
     echo
@@ -47,7 +75,7 @@ if true; then
 
     echo "  Checking version..."
 
-    PKG_VER="$(curl --no-progress-meter --fail -L "$VERSION_FLAG")"
+    PKG_VER="$(fetch "$VERSION_FLAG")"
     case "$PKG_VER" in
         "" | *[!A-Za-z0-9._-]*) echo "  The installer could not be found. Please try again later."; exit 1 ;;
     esac
@@ -57,9 +85,9 @@ if true; then
 
     echo "  Downloading..."
 
-    curl --no-progress-meter --fail -L -o "$PKG" "$INSTALLER_BASE/$PKG"
-    curl --no-progress-meter --fail -L -o "$PKG.sha256" "$INSTALLER_BASE/$PKG.sha256"
-    curl --no-progress-meter --fail -L -o installer_data.json "$INSTALLER_DATA"
+    fetch -o "$PKG" "$INSTALLER_BASE/$PKG"
+    fetch -o "$PKG.sha256" "$INSTALLER_BASE/$PKG.sha256"
+    fetch -o installer_data.json "$INSTALLER_DATA"
 
     echo "  Checking the download..."
 

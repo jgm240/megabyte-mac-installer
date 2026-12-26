@@ -3,7 +3,7 @@
 import os, os.path, shlex, subprocess, sys, time, termios, json, getpass, reporting
 from dataclasses import dataclass
 
-import system, osenum, stub, diskutil, osinstall, asahi_firmware, m1n1, bugs
+import network, system, osenum, stub, diskutil, osinstall, asahi_firmware, m1n1, bugs
 from util import *
 
 PART_ALIGN = psize("1MiB")
@@ -1211,6 +1211,12 @@ if __name__ == "__main__":
         logging.exception("Process execution failed")
         p_warning("If you need to file a bug report, please attach the log file:")
         p_warning(f"  {os.getcwd()}/installer.log")
+    except network.NoConnection as e:
+        logging.exception("No connection")
+        print()
+        p_error(f"There is no internet connection: {e} could not be reached.")
+        p_message("What is on the disk stays as it is now. When the connection is back, start")
+        p_message("the installer again: it finds what is there, also space that is free already.")
     except Exception:
         logging.exception("Exception caught")
         p_warning("If you need to file a bug report, please attach the log file:")

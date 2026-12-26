@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from urllib import parse
 from http.client import HTTPSConnection, HTTPConnection
 from util import *
+import network
 
 @dataclass
 class CacheBlock:
@@ -24,10 +25,10 @@ class URLCache:
         self.url_str = url
         self.url = parse.urlparse(url)
         self.con = None
+        self.blocks_read = 0
         self.size = self.get_size()
         self.p = 0
         self.cache = {}
-        self.blocks_read = 0
         self.bytes_read = 0
         self.readahead = self.MAX_READAHEAD
         self.spin = 0
@@ -76,6 +77,7 @@ class URLCache:
         else:
             raise Exception(f"Unsupported scheme {self.url.scheme}")
 
+        self.con._create_connection = network.reach
         return self.con
 
     def seekable(self):
@@ -88,7 +90,12 @@ class URLCache:
         return (self.url.path or "/") + (f"?{self.url.query}" if self.url.query else "")
 
     def get_size(self):
+        host = parse.urlparse(self.url_str).netloc
+        return network.keep_trying(host, self.ask_size, self.flush_progress)
+
+    def ask_size(self):
         self.url = parse.urlparse(self.url_str)
+        # (closed also when it fails: half a connection is of no use next time)
         self.close_connection()
         for i in range(10):
             con = self.get_con()
@@ -100,6 +107,8 @@ class URLCache:
                 self.url = parse.urlparse(parse.urljoin(self.url.geturl(), loc))
                 self.close_connection()
                 continue
+            if res.status >= 500 or res.status == 429:
+                raise ConnectionError(f"{self.url.netloc} is busy (status {res.status})")
             if res.status != 200 or res.getheader("Content-length") is None:
                 raise Exception(f"Server returned status {res.status} for {self.url_str}")
             return int(res.getheader("Content-length"))
@@ -158,7 +167,7 @@ class URLCache:
         # (read in pieces, a connection that broke looks like the end)
         want = res.getheader("Content-Length")
         if want is not None and got < int(want):
-            raise Exception(f"The connection broke after {got} of {want} bytes")
+            raise ConnectionError(f"The connection broke after {got} of {want} bytes")
         return b"".join(pieces)
 
     def get_block(self, blk, readahead=1):
@@ -177,11 +186,13 @@ class URLCache:
             size += self.BLOCKSIZE
 
         size = min(off + size, self.size) - off
-        retries = 10
+        retries = 30
         sleep = 1
         for retry in range(retries + 1):
             try:
                 data = self.get_partial(off, size, bypass_cache=(retry == retries))
+            except network.NoConnection:
+                raise
             except Exception as e:
                 if retry == retries:
                     p_error(f"Exceeded maximum retries downloading data.")
@@ -190,7 +201,11 @@ class URLCache:
                 p_warning(f"Error downloading data ({e}), retrying... ({retry + 1}/{retries})")
                 time.sleep(sleep)
                 self.close_connection()
-                sleep += 1
+                sleep = min(sleep + 1, 10)
+                # Without a connection it is no use to go on: this waits for
+                # it, and gets a new address for the file as well.
+                if network.is_away(e) and self.get_size() != self.size:
+                    raise Exception("The file on the server was replaced in the meantime")
                 # Retry in smaller chunks after a couple errors
                 if retry > 0:
                     self.readahead = self.MIN_READAHEAD
